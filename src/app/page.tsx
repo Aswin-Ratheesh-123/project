@@ -31,51 +31,93 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  await ensureSeeded();
+  let dbUnavailable = false;
+  let categoryList: (typeof categories.$inferSelect)[] = [];
+  let featuredResources: Awaited<
+    ReturnType<typeof db.query.resources.findMany>
+  > &
+    { provider: typeof providerProfiles.$inferSelect }[] = [];
+  let topProviders: (typeof providerProfiles.$inferSelect)[] = [];
+  let recentReviews: {
+    id: number;
+    rating: number;
+    comment: string;
+    customer: { id: number; name: string; city: string | null } | null;
+    resource: { id: number; title: string; subcategory: string } | null;
+  }[] = [];
+  let resTotal = 0;
+  let provTotal = 0;
+  let bookTotal = 0;
 
-  const [
-    categoryList,
-    featuredResources,
-    topProviders,
-    recentReviews,
-    [resCount],
-    [provCount],
-    [bookCount],
-  ] = await Promise.all([
-    db.query.categories.findMany({
-      where: eq(categories.isActive, true),
-      orderBy: [asc(categories.sortOrder), asc(categories.id)],
-    }),
-    db.query.resources.findMany({
-      where: eq(resources.isActive, true),
-      with: { provider: true },
-      orderBy: [desc(resources.id)],
-      limit: 6,
-    }),
-    db.query.providerProfiles.findMany({
-      where: eq(providerProfiles.verificationStatus, "verified"),
-      orderBy: [desc(providerProfiles.avgRating), desc(providerProfiles.totalReviews)],
-      limit: 4,
-    }),
-    db.query.reviews.findMany({
-      where: eq(reviews.isVisible, true),
-      with: {
-        customer: { columns: { id: true, name: true, city: true } },
-        provider: { columns: { id: true, companyName: true } },
-        resource: { columns: { id: true, title: true, subcategory: true } },
-      },
-      orderBy: [desc(reviews.createdAt)],
-      limit: 3,
-    }),
-    db.select({ value: count() }).from(resources),
-    db.select({ value: count() }).from(providerProfiles),
-    db.select({ value: count() }).from(bookings),
-  ]);
+  try {
+    await ensureSeeded();
+
+    const [
+      cats,
+      featRes,
+      topProvs,
+      recRevs,
+      [resCount],
+      [provCount],
+      [bookCount],
+    ] = await Promise.all([
+      db.query.categories.findMany({
+        where: eq(categories.isActive, true),
+        orderBy: [asc(categories.sortOrder), asc(categories.id)],
+      }),
+      db.query.resources.findMany({
+        where: eq(resources.isActive, true),
+        with: { provider: true },
+        orderBy: [desc(resources.id)],
+        limit: 6,
+      }),
+      db.query.providerProfiles.findMany({
+        where: eq(providerProfiles.verificationStatus, "verified"),
+        orderBy: [
+          desc(providerProfiles.avgRating),
+          desc(providerProfiles.totalReviews),
+        ],
+        limit: 4,
+      }),
+      db.query.reviews.findMany({
+        where: eq(reviews.isVisible, true),
+        with: {
+          customer: { columns: { id: true, name: true, city: true } },
+          provider: { columns: { id: true, companyName: true } },
+          resource: { columns: { id: true, title: true, subcategory: true } },
+        },
+        orderBy: [desc(reviews.createdAt)],
+        limit: 3,
+      }),
+      db.select({ value: count() }).from(resources),
+      db.select({ value: count() }).from(providerProfiles),
+      db.select({ value: count() }).from(bookings),
+    ]);
+
+    categoryList = cats;
+    featuredResources = featRes;
+    topProviders = topProvs;
+    recentReviews = recRevs;
+    resTotal = resCount.value;
+    provTotal = provCount.value;
+    bookTotal = bookCount.value;
+  } catch (err) {
+    console.error("HomePage DB load error:", err);
+    dbUnavailable = true;
+  }
 
   const quickTags = ["JCB", "Hitachi Machine", "Plumber", "Electrician", "Drilling Machine"];
 
   return (
     <div className="bg-white text-slate-900">
+      {dbUnavailable && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-xs text-amber-900">
+          <strong>Database setup required:</strong> Configure{" "}
+          <code className="font-mono font-bold">DATABASE_URL</code> and{" "}
+          <code className="font-mono font-bold">AUTH_SECRET</code> in Vercel
+          Project Settings → Environment Variables and redeploy.
+        </div>
+      )}
       {/* 1. Hero Section */}
       <section className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
@@ -151,7 +193,7 @@ export default async function HomePage() {
                   Listed Resources
                 </p>
                 <p className="mt-1 font-mono text-2xl font-extrabold text-slate-900">
-                  {resCount.value}
+                  {resTotal}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
                   Vehicles, workers &amp; tools
@@ -162,7 +204,7 @@ export default async function HomePage() {
                   Service Providers
                 </p>
                 <p className="mt-1 font-mono text-2xl font-extrabold text-amber-600">
-                  {provCount.value}
+                  {provTotal}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
                   Verified fleet &amp; trade pros
@@ -173,7 +215,7 @@ export default async function HomePage() {
                   Scheduled Jobs
                 </p>
                 <p className="mt-1 font-mono text-2xl font-extrabold text-emerald-600">
-                  {bookCount.value}
+                  {bookTotal}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
                   Date &amp; time coordinated

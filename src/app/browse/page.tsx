@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 export default async function BrowsePage({
   searchParams,
 }: PageProps<"/browse">) {
-  await ensureSeeded();
   const params = await searchParams;
   const defaultCategory =
     typeof params.category === "string" ? params.category : "all";
@@ -37,17 +36,29 @@ export default async function BrowsePage({
     );
   }
 
-  const [categoryList, initialResources] = await Promise.all([
-    db.query.categories.findMany({
-      where: eq(categories.isActive, true),
-      orderBy: [asc(categories.sortOrder), asc(categories.id)],
-    }),
-    db.query.resources.findMany({
-      where: and(...conditions),
-      with: { provider: true },
-      orderBy: [desc(resources.id)],
-    }),
-  ]);
+  let categoryList: (typeof categories.$inferSelect)[] = [];
+  let initialResources: Awaited<
+    ReturnType<typeof db.query.resources.findMany>
+  > = [];
+
+  try {
+    await ensureSeeded();
+    const [cats, res] = await Promise.all([
+      db.query.categories.findMany({
+        where: eq(categories.isActive, true),
+        orderBy: [asc(categories.sortOrder), asc(categories.id)],
+      }),
+      db.query.resources.findMany({
+        where: and(...conditions),
+        with: { provider: true },
+        orderBy: [desc(resources.id)],
+      }),
+    ]);
+    categoryList = cats;
+    initialResources = res;
+  } catch (err) {
+    console.error("BrowsePage DB error:", err);
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-5">

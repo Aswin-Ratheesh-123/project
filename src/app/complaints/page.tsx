@@ -10,12 +10,17 @@ export const dynamic = "force-dynamic";
 export default async function ComplaintsPage({
   searchParams,
 }: PageProps<"/complaints">) {
-  await ensureSeeded();
   const params = await searchParams;
   const preselectedBookingId =
     typeof params.bookingId === "string" ? Number(params.bookingId) : undefined;
 
-  const user = await getSessionUser();
+  let user: Awaited<ReturnType<typeof getSessionUser>> = null;
+  try {
+    await ensureSeeded();
+    user = await getSessionUser();
+  } catch (err) {
+    console.error("ComplaintsPage DB error:", err);
+  }
 
   let bookingOptions: {
     id: number;

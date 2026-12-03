@@ -8,19 +8,27 @@ import { PRESET_LOCATIONS, calculateDistanceKm } from "@/lib/geo";
 export const dynamic = "force-dynamic";
 
 export default async function NearbyPage() {
-  await ensureSeeded();
+  let categoryList: (typeof categories.$inferSelect)[] = [];
+  let allResources: Awaited<ReturnType<typeof db.query.resources.findMany>> = [];
 
-  const [categoryList, allResources] = await Promise.all([
-    db.query.categories.findMany({
-      where: eq(categories.isActive, true),
-      orderBy: [asc(categories.sortOrder), asc(categories.id)],
-    }),
-    db.query.resources.findMany({
-      where: eq(resources.isActive, true),
-      with: { provider: true },
-      orderBy: [desc(resources.id)],
-    }),
-  ]);
+  try {
+    await ensureSeeded();
+    const [cats, res] = await Promise.all([
+      db.query.categories.findMany({
+        where: eq(categories.isActive, true),
+        orderBy: [asc(categories.sortOrder), asc(categories.id)],
+      }),
+      db.query.resources.findMany({
+        where: eq(resources.isActive, true),
+        with: { provider: true },
+        orderBy: [desc(resources.id)],
+      }),
+    ]);
+    categoryList = cats;
+    allResources = res;
+  } catch (err) {
+    console.error("NearbyPage DB error:", err);
+  }
 
   const defaultLoc = PRESET_LOCATIONS[0];
   const initialWithDistance = allResources

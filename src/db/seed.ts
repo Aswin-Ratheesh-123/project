@@ -8,7 +8,7 @@ import {
   reviews,
   complaints,
 } from "@/db/schema";
-import { count } from "drizzle-orm";
+import { count, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 
 let seedPromise: Promise<void> | null = null;
@@ -25,13 +25,31 @@ export async function ensureSeeded(): Promise<void> {
 }
 
 async function runSeed(): Promise<void> {
-  const [{ value: catCount }] = await db
+  const [{ value: initialCatCount }] = await db
     .select({ value: count() })
     .from(categories);
 
-  if (catCount > 0) {
+  if (initialCatCount > 0) {
     return;
   }
+
+  await db.execute(sql`SELECT pg_advisory_lock(982341)`);
+  try {
+    const [{ value: catCount }] = await db
+      .select({ value: count() })
+      .from(categories);
+
+    if (catCount > 0) {
+      return;
+    }
+
+    await performSeedInsert();
+  } finally {
+    await db.execute(sql`SELECT pg_advisory_unlock(982341)`).catch(() => {});
+  }
+}
+
+async function performSeedInsert(): Promise<void> {
 
   const demoPasswordHash = await bcrypt.hash("workmate123", 10);
 
