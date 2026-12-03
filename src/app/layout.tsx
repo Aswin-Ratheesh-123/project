@@ -28,7 +28,7 @@ export default async function RootLayout({
   await ensureSeeded().catch((err) => {
     console.error("Seed initialization error:", err);
   });
-  const user = await getSessionUser();
+  const user = await getSessionUser().catch(() => null);
 
   return (
     <html

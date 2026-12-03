@@ -1,36 +1,54 @@
 import { Pool } from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { attachDatabasePool } from "@vercel/functions";
 import * as schema from "./schema";
 
-const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  throw new Error(
-    "DATABASE_URL is not configured. Check your .env.local or Vercel environment variables."
-  );
-}
+type DatabaseInstance = NodePgDatabase<typeof schema>;
 
 const globalForDb = globalThis as unknown as {
   pool?: Pool;
+  db?: DatabaseInstance;
 };
 
-const pool =
-  globalForDb.pool ??
-  new Pool({
-    connectionString,
-    max: 10,
-    idleTimeoutMillis: 30000,
-    ssl: connectionString.includes("localhost")
-      ? undefined
-      : { rejectUnauthorized: false },
-  });
+function initDb(): DatabaseInstance {
+  if (globalForDb.db) {
+    return globalForDb.db;
+  }
 
-if (process.env.NODE_ENV !== "production") {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error(
+      "DATABASE_URL is not configured. Check your .env.local or Vercel environment variables."
+    );
+  }
+
+  const pool =
+    globalForDb.pool ??
+    new Pool({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 30000,
+      ssl: connectionString.includes("localhost")
+        ? undefined
+        : { rejectUnauthorized: false },
+    });
+
+  if (process.env.NODE_ENV !== "production") {
+    globalForDb.pool = pool;
+  } else {
+    attachDatabasePool(pool);
+  }
+
+  const instance = drizzle(pool, { schema });
   globalForDb.pool = pool;
-} else {
-  attachDatabasePool(pool);
+  globalForDb.db = instance;
+  return instance;
 }
 
-export const db = drizzle(pool, { schema });
-export { pool };
+export const db = new Proxy({} as DatabaseInstance, {
+  get(_target, prop, receiver) {
+    const instance = initDb();
+    const value = Reflect.get(instance, prop, receiver);
+    return typeof value === "function" ? value.bind(instance) : value;
+  },
+});
